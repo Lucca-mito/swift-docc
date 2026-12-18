@@ -132,7 +132,7 @@ package extension HTMLRenderer {
                 // 6. An optional `custom.js` script, which goes at the end of the <body> so the documentation content exists (and can be manipulated by the script) by the time it runs
                 if includesCustomScripts {
                     script(attributes: [
-                        .src("\(pathPrefixToArchiveRoot)\(NodeURLGenerator.Path.customScriptsFolderName)/\(DocumentationCatalogFileTypes.customScriptsEntryPointFileName)"),
+                        .src("\(pathPrefixToArchiveRoot)\(NodeURLGenerator.Path.customScriptsFolderName)/\(reference.bundleID.rawValue)/\(DocumentationCatalogFileTypes.customScriptsEntryPointFileName)"),
                         .type("module"),
                     ], contents: [])
                 }

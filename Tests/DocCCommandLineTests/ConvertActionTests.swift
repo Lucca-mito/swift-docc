@@ -2479,10 +2479,11 @@ class ConvertActionTests: XCTestCase {
     func testConvertWithCustomScripts() async throws {
         let (outputURL, customScriptsEntryPoint, importableScript) = try await convertCatalogWithCustomScripts(named: "TestConvertWithCustomScripts", enableCustomScripts: true)
 
-        // The catalog's `custom.js` overrides the template's empty one, and the catalog's other
-        // JavaScript files are copied alongside it so `custom.js` can import them.
+        // The catalog's other JavaScript files are copied alongside `custom.js` so it can import them.
         let expectedOutput = Folder(name: ".docc-build", content: [
-            Folder(name: "custom-scripts", content: [customScriptsEntryPoint, importableScript]),
+            Folder(name: "custom-scripts", content: [
+                Folder(name: "com.test.example", content: [customScriptsEntryPoint, importableScript]),
+            ]),
         ])
         expectedOutput.assertExist(at: outputURL, fileManager: FileManager.default)
     }
@@ -2490,31 +2491,44 @@ class ConvertActionTests: XCTestCase {
     func testConvertWithCustomScriptsDisabled() async throws {
         let (outputURL, _, importableScript) = try await convertCatalogWithCustomScripts(named: "TestConvertWithCustomScriptsDisabled", enableCustomScripts: false)
 
-        // Only the template's empty script is in the output.
+        // Only an empty `custom.js`, which prevents a 404, is in the output.
         let expectedOutput = Folder(name: ".docc-build", content: [
-            Folder(name: "custom-scripts", content: [Self.emptyTemplateScript]),
+            Folder(name: "custom-scripts", content: [
+                Folder(name: "com.test.example", content: [Self.emptyCustomScriptsEntryPoint]),
+            ]),
         ])
         expectedOutput.assertExist(at: outputURL, fileManager: FileManager.default)
-        XCTAssertFalse(FileManager.default.fileExists(atPath: outputURL.appendingPathComponent("custom-scripts/\(importableScript.name)").path))
+        XCTAssertFalse(FileManager.default.fileExists(atPath: outputURL.appendingPathComponent("custom-scripts/com.test.example/\(importableScript.name)").path))
     }
 
     func testConvertWithoutCustomScriptsEntryPointDoesNotCopyJavaScriptFiles() async throws {
         let (outputURL, _, importableScript) = try await convertCatalogWithCustomScripts(named: "TestConvertWithoutCustomScriptsEntryPoint", enableCustomScripts: true, includeCustomScriptsEntryPoint: false)
 
         let expectedOutput = Folder(name: ".docc-build", content: [
-            Folder(name: "custom-scripts", content: [Self.emptyTemplateScript]),
+            Folder(name: "custom-scripts", content: [
+                Folder(name: "com.test.example", content: [Self.emptyCustomScriptsEntryPoint]),
+            ]),
         ])
         expectedOutput.assertExist(at: outputURL, fileManager: FileManager.default)
-        XCTAssertFalse(FileManager.default.fileExists(atPath: outputURL.appendingPathComponent("custom-scripts/\(importableScript.name)").path))
+        XCTAssertFalse(FileManager.default.fileExists(atPath: outputURL.appendingPathComponent("custom-scripts/com.test.example/\(importableScript.name)").path))
     }
 
-    func testConvertWithCustomScriptsEntryPointInSubdirectory() async throws {
-        let (outputURL, customScriptsEntryPoint, importableScript) = try await convertCatalogWithCustomScripts(named: "TestConvertWithCustomScriptsEntryPointInSubdirectory", enableCustomScripts: true, customScriptsEntryPointFolder: "Custom Scripts")
+    func testConvertWithCustomScriptsIgnoresEntryPointInSubdirectory() async throws {
+        let (outputURL, _, importableScript) = try await convertCatalogWithCustomScripts(
+            named: "TestConvertWithCustomScriptsEntryPointInSubdirectory",
+            enableCustomScripts: true,
+            includeCustomScriptsEntryPoint: false,
+            additionalCatalogContent: [Folder(name: "tutorial", content: [TextFile(name: "custom.js", utf8Content: "console.log('Tutorial');")])]
+        )
 
+        // Only a `custom.js` file at the catalog root is the custom scripts' entry point, so only an empty one is in the output.
         let expectedOutput = Folder(name: ".docc-build", content: [
-            Folder(name: "custom-scripts", content: [customScriptsEntryPoint, importableScript]),
+            Folder(name: "custom-scripts", content: [
+                Folder(name: "com.test.example", content: [Self.emptyCustomScriptsEntryPoint]),
+            ]),
         ])
         expectedOutput.assertExist(at: outputURL, fileManager: FileManager.default)
+        XCTAssertFalse(FileManager.default.fileExists(atPath: outputURL.appendingPathComponent("custom-scripts/com.test.example/\(importableScript.name)").path))
     }
 
     func testConvertWithCustomScriptsWarnsAboutDuplicateJavaScriptFileNames() async throws {
@@ -2547,47 +2561,38 @@ class ConvertActionTests: XCTestCase {
         XCTAssertFalse(engine.diagnostics.contains { $0.identifier == "org.swift.docc.DuplicateJavaScriptFileName" })
     }
 
-    func testConvertWithMultipleCustomScriptsEntryPointsIsAnError() async throws {
+    func testConvertWithCustomScriptsPrefersEntryPointAtCatalogRoot() async throws {
         let engine = DiagnosticEngine()
-        let (outputURL, _, _) = try await convertCatalogWithCustomScripts(
-            named: "TestConvertWithMultipleCustomScriptsEntryPoints",
+        // DocC registers assets in path order and the last one with each name wins. Use folder names that sort both before and after "custom.js".
+        let (outputURL, customScriptsEntryPoint, importableScript) = try await convertCatalogWithCustomScripts(
+            named: "TestConvertWithCustomScriptsPrefersEntryPointAtCatalogRoot",
             enableCustomScripts: true,
-            additionalCatalogContent: [Folder(name: "Other", content: [TextFile(name: "custom.js", utf8Content: "")])],
+            additionalCatalogContent: ["a-tutorial", "z-tutorial"].map { folderName in
+                Folder(name: folderName, content: [TextFile(name: "custom.js", utf8Content: "console.log('Tutorial');")])
+            },
             diagnosticEngine: engine
         )
 
-        let diagnostics = engine.diagnostics.filter { $0.identifier == "org.swift.docc.MultipleCustomScriptsEntryPoints" }
-        XCTAssertEqual(diagnostics.count, 1)
-        XCTAssertEqual(diagnostics.first?.severity, .error)
-        XCTAssertEqual(diagnostics.first?.notes.map { Array($0.source.pathComponents.suffix(2)) }, [
-            ["Other", "custom.js"],
-            ["TestConvertWithMultipleCustomScriptsEntryPoints.docc", "custom.js"],
+        let expectedOutput = Folder(name: ".docc-build", content: [
+            Folder(name: "custom-scripts", content: [
+                Folder(name: "com.test.example", content: [customScriptsEntryPoint, importableScript]),
+            ]),
         ])
-        // The error covers the duplicate `custom.js` files, so there's no warning about their name.
-        XCTAssertFalse(engine.diagnostics.contains { $0.identifier == "org.swift.docc.DuplicateJavaScriptFileName" })
-        // DocC doesn't write the documentation archive when there's an error.
-        XCTAssertFalse(FileManager.default.fileExists(atPath: outputURL.path))
+        expectedOutput.assertExist(at: outputURL, fileManager: FileManager.default)
+
+        let diagnostics = engine.diagnostics.filter { $0.identifier == "org.swift.docc.DuplicateJavaScriptFileName" }
+        XCTAssertEqual(diagnostics.count, 1)
+        XCTAssertEqual(diagnostics.first?.severity, .warning)
+        XCTAssertEqual(diagnostics.first?.source?.pathComponents.suffix(2), ["TestConvertWithCustomScriptsPrefersEntryPointAtCatalogRoot.docc", "custom.js"])
+        XCTAssertEqual(diagnostics.first?.notes.map { Array($0.source.pathComponents.suffix(2)) }, [["a-tutorial", "custom.js"], ["z-tutorial", "custom.js"]])
     }
 
-    func testConvertWithCustomScriptsDisabledAllowsMultipleCustomScriptsEntryPoints() async throws {
-        let engine = DiagnosticEngine()
-        _ = try await convertCatalogWithCustomScripts(
-            named: "TestConvertWithMultipleCustomScriptsEntryPointsDisabled",
-            enableCustomScripts: false,
-            additionalCatalogContent: [Folder(name: "Other", content: [TextFile(name: "custom.js", utf8Content: "")])],
-            diagnosticEngine: engine
-        )
-
-        XCTAssertFalse(engine.diagnostics.contains { $0.identifier == "org.swift.docc.MultipleCustomScriptsEntryPoints" })
-    }
-
-    private static let emptyTemplateScript = TextFile(name: "custom.js", utf8Content: "")
+    private static let emptyCustomScriptsEntryPoint = TextFile(name: "custom.js", utf8Content: "")
 
     private func convertCatalogWithCustomScripts(
         named name: String,
         enableCustomScripts: Bool,
         includeCustomScriptsEntryPoint: Bool = true,
-        customScriptsEntryPointFolder: String? = nil,
         additionalCatalogContent: [any File] = [],
         diagnosticEngine: DiagnosticEngine = DiagnosticEngine()
     ) async throws -> (outputURL: URL, customScriptsEntryPoint: TextFile, importableScript: TextFile) {
@@ -2606,15 +2611,13 @@ class ConvertActionTests: XCTestCase {
         console.log('Hello, world!');
         """)
         let importableScript = TextFile(name: "helper.js", utf8Content: "console.log('Imported');")
-        // Like the renderer template, this template contains an empty `custom.js` file.
         let template = Folder(name: "template", content: [
             index,
-            Folder(name: "custom-scripts", content: [Self.emptyTemplateScript]),
         ])
         let catalog = Folder(name: "\(name).docc", content: [
             info,
             Folder(name: "Scripts", content: [importableScript]),
-        ] + additionalCatalogContent + (includeCustomScriptsEntryPoint ? [customScriptsEntryPointFolder.map { Folder(name: $0, content: [customScriptsEntryPoint]) } ?? customScriptsEntryPoint] : []))
+        ] + additionalCatalogContent + (includeCustomScriptsEntryPoint ? [customScriptsEntryPoint] : []))
 
         let tempURL = try createTemporaryDirectory()
         let targetURL = tempURL.appendingPathComponent("target", isDirectory: true)
@@ -3008,6 +3011,9 @@ class ConvertActionTests: XCTestCase {
         
         XCTAssertEqual(fileSystem.dump(subHierarchyFrom: targetURL.path), """
         Output.doccarchive/
+        ├╴custom-scripts/
+        │ ╰╴unit-test/
+        │   ╰╴custom.js
         ├╴data/
         │ ╰╴documentation/
         │   ╰╴something.json

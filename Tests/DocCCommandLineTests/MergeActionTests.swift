@@ -886,6 +886,60 @@ class MergeActionTests: XCTestCase {
         XCTAssertEqual(logStorage.text, "", "The action didn't log anything")
     }
     
+    func testKeepsCustomScriptsFromEachArchive() async throws {
+        func makeArchive(name: String, customScripts: [String: String]) -> Folder {
+            let archive = Self.makeArchive(name: name, documentationPages: [name], tutorialPages: [])
+            let customScriptsFolder = Folder(name: "custom-scripts", content: [
+                Folder(name: "com.example.\(name.lowercased())", content: customScripts.map { TextFile(name: $0.key, utf8Content: $0.value) })
+            ])
+            return Folder(name: archive.name, content: archive.content + [customScriptsFolder])
+        }
+        let fileSystem = try TestFileSystem(folders: [
+            Folder(name: "Output.doccarchive", content: []),
+            // Both archives have scripts with the same names but different content.
+            makeArchive(name: "First", customScripts: ["custom.js": "first entry point", "helper.js": "first helper"]),
+            makeArchive(name: "Second", customScripts: ["custom.js": "second entry point", "helper.js": "second helper"]),
+        ])
+        
+        func customScripts(landingPageName: String) async throws -> [String: String] {
+            let outputURL = URL(fileURLWithPath: "/Output-\(landingPageName).doccarchive")
+            let action = MergeAction(
+                archives: [
+                    URL(fileURLWithPath: "/First.doccarchive"),
+                    URL(fileURLWithPath: "/Second.doccarchive"),
+                ],
+                landingPageInfo: .synthesize(.init(name: landingPageName, kind: "Kind", style: .detailedGrid)),
+                outputURL: outputURL,
+                fileManager: fileSystem
+            )
+            _ = try await action.perform(logHandle: .none)
+            
+            let scriptsDirectory = outputURL.appendingPathComponent("custom-scripts")
+            var contents: [String: String] = [:]
+            for directory in try fileSystem.contentsOfDirectory(at: scriptsDirectory, includingPropertiesForKeys: nil, options: []) {
+                for file in try fileSystem.contentsOfDirectory(at: directory, includingPropertiesForKeys: nil, options: []) {
+                    contents["\(directory.lastPathComponent)/\(file.lastPathComponent)"] = String(decoding: try fileSystem.contents(of: file), as: UTF8.self)
+                }
+            }
+            return contents
+        }
+        
+        let archiveScripts = [
+            "com.example.first/custom.js": "first entry point",
+            "com.example.first/helper.js": "first helper",
+            "com.example.second/custom.js": "second entry point",
+            "com.example.second/helper.js": "second helper",
+        ]
+        
+        // The synthesized landing page doesn't have any custom scripts, only an empty `custom.js` to prevent a 404.
+        let scripts = try await customScripts(landingPageName: "Landing")
+        XCTAssertEqual(scripts, archiveScripts.merging(["Landing/custom.js": ""], uniquingKeysWith: { $1 }))
+        
+        // A landing page with the same name as an archive's identifier doesn't override that archive's scripts.
+        let scriptsWithSameName = try await customScripts(landingPageName: "com.example.second")
+        XCTAssertEqual(scriptsWithSameName, archiveScripts)
+    }
+    
     func testMergingArchivesWithPageImages() async throws {
         let fileSystem = try TestFileSystem(folders: [])
         
@@ -955,6 +1009,9 @@ class MergeActionTests: XCTestCase {
             
             XCTAssertEqual(fileSystem.dump(subHierarchyFrom: outputPath.path), """
             \(name).doccarchive/
+            ├╴custom-scripts/
+            │ ╰╴\(name)/
+            │   ╰╴custom.js
             ├╴data/
             │ ╰╴documentation/
             │   ├╴\(name.lowercased()).json
@@ -995,6 +1052,13 @@ class MergeActionTests: XCTestCase {
         
         XCTAssertEqual(fileSystem.dump(subHierarchyFrom: combinedArchiveDir.path), """
         Output.doccarchive/
+        ├╴custom-scripts/
+        │ ├╴First/
+        │ │ ╰╴custom.js
+        │ ├╴Second/
+        │ │ ╰╴custom.js
+        │ ╰╴Test-Landing-Page-Name/
+        │   ╰╴custom.js
         ├╴data/
         │ ├╴documentation.json
         │ ╰╴documentation/

@@ -94,7 +94,7 @@ extension DocumentationContext {
         /// A custom JSON settings file used to theme renderer output.
         public let themeSettings: URL?
 
-        /// The entry point of the custom scripts: a `custom.js` JavaScript module that runs on every documentation page.
+        /// The entry point of the custom scripts: a `custom.js` JavaScript module, at the root of the catalog, that runs on every documentation page.
         public let customScriptsEntryPoint: URL?
 
         /// A custom favicon file to use for rendered output.
@@ -117,7 +117,7 @@ extension DocumentationContext {
         ///   - customFooter: A custom HTML file to use as the footer for rendered output.
         ///   - themeSettings: A custom JSON settings file used to theme renderer output.
         ///   - customFavicon: A custom favicon file to use for rendered output.
-        ///   - customScriptsEntryPoint: The entry point of the custom scripts: a `custom.js` JavaScript module that runs on every documentation page.
+        ///   - customScriptsEntryPoint: The entry point of the custom scripts: a `custom.js` JavaScript module, at the root of the catalog, that runs on every documentation page.
         public init(
             info: Info,
             baseURL: URL = URL(string: "/")!,

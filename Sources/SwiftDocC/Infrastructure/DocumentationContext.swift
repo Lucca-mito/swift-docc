@@ -1723,6 +1723,12 @@ public class DocumentationContext {
     private func registerMiscResources() throws {
         let miscResources = Set(inputs.miscResourceURLs)
         try assetManagers[inputs.id, default: DataAssetManager()].register(data: miscResources)
+        
+        // Assets are registered by file name, and the last one registered with each name wins. Register the `custom.js` file at
+        // the catalog root again so that it wins over any `custom.js` files in subdirectories (for example, a tutorial's code file).
+        if let customScriptsEntryPoint = inputs.customScriptsEntryPoint {
+            try assetManagers[inputs.id, default: DataAssetManager()].register(data: [customScriptsEntryPoint])
+        }
     }
     
     private func registeredAssets(withExtensions extensions: Set<String>? = nil, inContexts contexts: [DataAsset.Context] = DataAsset.Context.allCases, forBundleID bundleID: DocumentationContext.Inputs.Identifier) -> [DataAsset] {

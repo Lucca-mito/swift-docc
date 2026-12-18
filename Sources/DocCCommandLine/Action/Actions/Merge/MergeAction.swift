@@ -60,8 +60,7 @@ struct MergeAction: AsyncAction {
         // Ensure that the destination has a data directory in case the first archive didn't have any pages.
         try? fileManager.createDirectory(at: targetURL.appendingPathComponent("data", isDirectory: true), withIntermediateDirectories: false, attributes: nil)
         
-        // Like theme-settings.json and the favicon, only the first archive's custom-scripts directory is included in the combined archive.
-        let directoriesToCopy = ["data/documentation", "data/tutorials", "images", "videos", "downloads"] + (supportsStaticHosting ? ["documentation", "tutorials"] : [])
+        let directoriesToCopy = ["data/documentation", "data/tutorials", "images", "videos", "downloads", NodeURLGenerator.Path.customScriptsFolderName] + (supportsStaticHosting ? ["documentation", "tutorials"] : [])
         for archive in archives.dropFirst() {
             for directoryToCopy in directoriesToCopy {
                 let fromDirectory = archive.appendingPathComponent(directoryToCopy, isDirectory: true)
@@ -130,6 +129,21 @@ struct MergeAction: AsyncAction {
             at: targetURL.appendingPathComponent("data/documentation.json"),
             contents: RenderJSONEncoder.makeEncoder().encode(renderNode)
         )
+        
+        // The renderer requests each page's `custom.js` file. Create an empty one for the landing page, to prevent a 404, if the input archives have them.
+        let customScriptsDirectory = targetURL.appendingPathComponent(NodeURLGenerator.Path.customScriptsFolderName, isDirectory: true)
+        let landingPageScriptsDirectory = customScriptsDirectory.appendingPathComponent(reference.bundleID.rawValue, isDirectory: true)
+        if fileManager.directoryExists(atPath: customScriptsDirectory.path),
+           // Don't override an archive's custom scripts if its identifier is the same as the landing page's name.
+           !fileManager.directoryExists(atPath: landingPageScriptsDirectory.path)
+        {
+            try fileManager.createDirectory(at: landingPageScriptsDirectory, withIntermediateDirectories: true, attributes: nil)
+            try fileManager.createFile(
+                at: landingPageScriptsDirectory.appendingPathComponent(DocumentationCatalogFileTypes.customScriptsEntryPointFileName, isDirectory: false),
+                contents: Data()
+            )
+        }
+        
         // It's expected that this will fail if combined archive doesn't support static hosting.
         try? fileManager._copyItem(
             at: targetURL.appendingPathComponent("index.html"),

@@ -161,41 +161,21 @@ struct DocumentationInputsProviderTests {
         #expect(foundInputs.id == "two")
     }
 
-    @Test
-    func findsCustomScriptsEntryPointAnywhereInCatalog() throws {
+    @Test(arguments: [true, false])
+    func onlyFindsCustomScriptsEntryPointAtCatalogRoot(hasEntryPointAtRoot: Bool) throws {
         let fileSystem = try TestFileSystem(folders: [
             Folder(name: "Found.docc", content: [
                 InfoPlist(displayName: "CustomDisplayName"),
-                Folder(name: "Scripts", content: [
-                    Folder(name: "Nested", content: [
-                        TextFile(name: "custom.js", utf8Content: ""),
-                    ]),
-                ]),
-            ]),
-        ])
-
-        let provider = DocumentationContext.InputsProvider(fileManager: fileSystem)
-        let (inputs, _) = try provider.inputsAndDataProvider(startingPoint: URL(fileURLWithPath: "/Found.docc"), options: .init())
-
-        #expect(inputs.customScriptsEntryPoint?.path == "/Found.docc/Scripts/Nested/custom.js")
-    }
-
-    @Test
-    func doesNotFindCustomScriptsEntryPointWhenCatalogHasMoreThanOne() throws {
-        let fileSystem = try TestFileSystem(folders: [
-            Folder(name: "Found.docc", content: [
-                InfoPlist(displayName: "CustomDisplayName"),
-                TextFile(name: "custom.js", utf8Content: ""),
                 Folder(name: "Scripts", content: [
                     TextFile(name: "custom.js", utf8Content: ""),
                 ]),
-            ]),
+            ] + (hasEntryPointAtRoot ? [TextFile(name: "custom.js", utf8Content: "")] : [])),
         ])
 
         let provider = DocumentationContext.InputsProvider(fileManager: fileSystem)
         let (inputs, _) = try provider.inputsAndDataProvider(startingPoint: URL(fileURLWithPath: "/Found.docc"), options: .init())
 
-        #expect(inputs.customScriptsEntryPoint == nil)
+        #expect(inputs.customScriptsEntryPoint?.path == (hasEntryPointAtRoot ? "/Found.docc/custom.js" : nil))
     }
 
     @Test

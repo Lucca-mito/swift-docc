@@ -244,7 +244,7 @@ struct HTMLRenderFullPageTests {
         let formattedPage = String(decoding: HTMLFormatter.format(fullPage, options: .prettyPrint), as: UTF8.self)
         #expect(formattedPage.contains("""
             </footer>
-            <script src="../../../../custom-scripts/custom.js" type="module"></script>
+            <script src="../../../../custom-scripts/com.example/custom.js" type="module"></script>
           </body>
         """) == includesCustomScripts)
         #expect(formattedPage.contains("custom-scripts") == includesCustomScripts)

@@ -167,7 +167,7 @@ extension DocumentationContext.InputsProvider {
             customFooter:  shallowContent.first(where: FileTypes.isCustomFooter),
             themeSettings: shallowContent.first(where: FileTypes.isThemeSettingsFile),
             customFavicon: shallowContent.first(where: FileTypes.isCustomFavicon),
-            customScriptsEntryPoint:  Self.customScriptsEntryPoint(in: foundContents.resources)
+            customScriptsEntryPoint: shallowContent.first(where: FileTypes.isCustomScriptsEntryPoint)
         )
         
         // This is the only place that has access to the source location and raw data for the Info.plist to provide details for this diagnostic.
@@ -183,15 +183,6 @@ extension DocumentationContext.InputsProvider {
         }
         
         return inputs
-    }
-
-    /// Finds the custom scripts' entry point, a `custom.js` file, among the given catalog resources.
-    ///
-    /// Unlike the other custom files, like the custom header, `custom.js` can be anywhere in the catalog.
-    /// A catalog can only have one `custom.js` file, so this returns `nil` if the catalog has more than one.
-    private static func customScriptsEntryPoint(in resources: [URL]) -> URL? {
-        let entryPoints = resources.filter(FileTypes.isCustomScriptsEntryPoint)
-        return entryPoints.count == 1 ? entryPoints.first : nil
     }
 
     /// Finds all the markup files, resource files, and symbol graph files in the given directory.

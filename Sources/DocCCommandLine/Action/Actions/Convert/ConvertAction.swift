@@ -350,10 +350,6 @@ public struct ConvertAction: AsyncAction {
 
         let indexer = try Indexer(outputURL: temporaryFolder, fileManager: outputFileManager, bundleID: inputs.id)
 
-        if enableCustomScripts, let error = findMultipleCustomScriptsEntryPoints(inputs: inputs) {
-            diagnosticEngine.emit(error)
-        }
-        
         let registerInterval = signposter.beginInterval("Register", id: signposter.makeSignpostID())
         let context = try await DocumentationContext(inputs: inputs, dataProvider: dataProvider, diagnosticEngine: diagnosticEngine, configuration: configuration)
         signposter.endInterval("Register", registerInterval)
@@ -547,34 +543,6 @@ public struct ConvertAction: AsyncAction {
         try signposter.withIntervalSignpost("Move output") {
             try Self.moveOutput(from: from, to: to, fileManager: outputFileManager)
         }
-    }
-    
-    /// Returns an error if the catalog has more than one `custom.js` file, or `nil` if it has at most one.
-    ///
-    /// The catalog's `custom.js` file is the entry point of its custom scripts, so DocC can't choose one if there are several.
-    private func findMultipleCustomScriptsEntryPoints(inputs: DocumentationContext.Inputs) -> Diagnostic? {
-        let entryPoints = inputs.miscResourceURLs
-            .filter(DocumentationCatalogFileTypes.isCustomScriptsEntryPoint)
-            .sorted(by: \.path)
-        guard entryPoints.count > 1 else {
-            return nil
-        }
-        let startOfFile = SourceLocation(line: 1, column: 1, source: nil)
-        let fileName = DocumentationCatalogFileTypes.customScriptsEntryPointFileName
-        return Diagnostic(
-            source: nil,
-            // This is an error (instead of a warning) because running the wrong `custom.js` file can severely impact the website's behavior.
-            severity: .error,
-            identifier: "org.swift.docc.MultipleCustomScriptsEntryPoints",
-            summary: "Multiple '\(fileName)' files; a documentation catalog can only have one",
-            explanation: """
-            DocC runs the catalog's '\(fileName)' file, the entry point of its custom scripts, on every documentation page. \
-            Rename or remove all but one of the '\(fileName)' files.
-            """,
-            notes: entryPoints.map { entryPoint in
-                Diagnostic.Note(source: entryPoint, range: startOfFile..<startOfFile, message: "Duplicate '\(fileName)' file")
-            }
-        )
     }
     
     /// Returns a warning for each JavaScript file that DocC copies into the archive and that shares its name with other files in the catalog,
